@@ -1,0 +1,156 @@
+openapi: 3.1.0
+info:
+  title: ShortLink — URL Shortener API (Go)
+  version: 2.0.0
+  description: >
+    High-throughput URL shortener built in idiomatic Go with PostgreSQL 16 (source of truth),
+    Redis 7 (cache-aside redirects), unbiased crypto/rand Base62 codes, asynchronous click batching,
+    strict URL validation, and per-IP rate limiting.
+servers:
+  - url: http://localhost:8080
+    description: Local server
+paths:
+  /health:
+    get:
+      summary: Liveness probe
+      responses:
+        '200':
+          description: Service process is alive
+  /ready:
+    get:
+      summary: Readiness probe (database + cache connectivity)
+      responses:
+        '200':
+          description: Dependencies healthy
+        '503':
+          description: One or more dependencies unavailable
+  /api/v1/links:
+    post:
+      summary: Create a shortened link
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [original_url]
+              properties:
+                original_url:
+                  type: string
+                  format: uri
+                  example: https://go.dev/doc/effective_go
+                custom_alias:
+                  type: string
+                  minLength: 3
+                  maxLength: 32
+                  example: effective-go
+                title:
+                  type: string
+                  maxLength: 160
+                  example: Effective Go Guide
+                expires_in_hours:
+                  type: integer
+                  minimum: 1
+                  maximum: 8760
+                  example: 168
+      responses:
+        '201':
+          description: Link created
+        '400':
+          description: Invalid URL, alias, or expiration
+        '409':
+          description: Custom alias already taken
+        '429':
+          description: Rate limit exceeded
+    get:
+      summary: List links and aggregate KPIs
+      parameters:
+        - name: q
+          in: query
+          schema: { type: string }
+        - name: limit
+          in: query
+          schema: { type: integer, default: 25, maximum: 100 }
+        - name: offset
+          in: query
+          schema: { type: integer, default: 0 }
+      responses:
+        '200':
+          description: Paginated links and KPI summary
+  /api/v1/links/{code}:
+    get:
+      summary: Get metadata for a short link
+      parameters:
+        - name: code
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        '200':
+          description: Link metadata
+        '404':
+          description: Link not found
+    delete:
+      summary: Delete a short link and evict cache
+      parameters:
+        - name: code
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        '204':
+          description: Link deleted
+        '404':
+          description: Link not found
+  /api/v1/links/{code}/stats:
+    get:
+      summary: Get 14-day click timeline and top referrers
+      parameters:
+        - name: code
+          in: path
+          required: true
+          schema: { type: string }
+        - name: days
+          in: query
+          schema: { type: integer, default: 14, maximum: 90 }
+      responses:
+        '200':
+          description: Link analytics
+        '404':
+          description: Link not found
+  /api/v1/links/{code}/qr:
+    get:
+      summary: Render a scalable SVG QR code for the short URL
+      parameters:
+        - name: code
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        '200':
+          description: SVG image
+          content:
+            image/svg+xml: {}
+        '404':
+          description: Link not found
+  /api/v1/metrics:
+    get:
+      summary: Runtime telemetry (cache hit rate, redirects, async click worker)
+      responses:
+        '200':
+          description: Operational metrics snapshot
+  /{code}:
+    get:
+      summary: Resolve short code and redirect (302 Found)
+      parameters:
+        - name: code
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        '302':
+          description: Redirects to original URL
+        '404':
+          description: Short code not found
+        '410':
+          description: Short link has expired
