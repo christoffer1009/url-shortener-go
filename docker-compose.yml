@@ -1,0 +1,74 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: url_shortener
+      POSTGRES_USER: shortener
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-shortener}
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U shortener -d url_shortener"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    command: ["redis-server", "--appendonly", "yes", "--requirepass", "${REDIS_PASSWORD:-shortener_redis_secret}"]
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "-a", "${REDIS_PASSWORD:-shortener_redis_secret}", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  app:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    environment:
+      APP_ENV: production
+      APP_PORT: 8080
+      BASE_URL: ${BASE_URL:-http://localhost:8080}
+      LOG_FORMAT: json
+      STORAGE_DRIVER: postgres
+      DATABASE_URL: postgres://shortener:${POSTGRES_PASSWORD:-shortener}@postgres:5432/url_shortener?sslmode=disable
+      CACHE_DRIVER: redis
+      REDIS_ADDR: redis:6379
+      REDIS_PASSWORD: ${REDIS_PASSWORD:-shortener_redis_secret}
+      REDIS_DB: 0
+      CACHE_TTL: 15m
+      RATE_LIMIT_RPS: ${RATE_LIMIT_RPS:-100}
+      RATE_LIMIT_BURST: ${RATE_LIMIT_BURST:-200}
+      SEED_DEMO: "true"
+    ports:
+      - "${APP_PORT:-8080}:8080"
+
+  k6:
+    image: grafana/k6:latest
+    profiles: ["loadtest"]
+    depends_on:
+      - app
+    environment:
+      BASE_URL: http://app:8080
+    volumes:
+      - ./loadtest:/scripts:ro
+    command: ["run", "/scripts/k6-redirect.js"]
+
+volumes:
+  postgres_data:
+  redis_data:
