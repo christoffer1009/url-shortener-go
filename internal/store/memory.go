@@ -27,9 +27,9 @@ func NewMemoryRepository() *MemoryRepository {
 	}
 }
 
-func (m *MemoryRepository) DriverName() string       { return "memory" }
+func (m *MemoryRepository) DriverName() string         { return "memory" }
 func (m *MemoryRepository) Ping(context.Context) error { return nil }
-func (m *MemoryRepository) Close()                   {}
+func (m *MemoryRepository) Close()                     {}
 
 func (m *MemoryRepository) Create(_ context.Context, link domain.Link) (domain.Link, error) {
 	m.mu.Lock()

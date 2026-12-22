@@ -232,9 +232,9 @@ func (r *PostgresRepository) RecordClicksBatch(ctx context.Context, events []dom
 	for code, a := range byCode {
 		batch.Queue(`
 			UPDATE links
-			SET clicks_count = clicks_count + $1,
-			    last_click_at = GREATEST(COALESCE(last_click_at, $2), $2)
-			WHERE code = $3`, a.count, a.last, code)
+			SET clicks_count = clicks_count + $1::bigint,
+			    last_click_at = GREATEST(COALESCE(last_click_at, $2::timestamptz), $2::timestamptz)
+			WHERE code = $3::varchar`, a.count, a.last, code)
 	}
 	for _, ev := range events {
 		ua := ev.UserAgent
@@ -244,8 +244,8 @@ func (r *PostgresRepository) RecordClicksBatch(ctx context.Context, events []dom
 		ref := domain.NormalizeReferrer(ev.Referer)
 		batch.Queue(`
 			INSERT INTO click_events (link_code, referer, user_agent, clicked_at)
-			SELECT $1, $2, $3, $4
-			WHERE EXISTS (SELECT 1 FROM links WHERE code = $1)`,
+			SELECT $1::varchar, $2::varchar, $3::varchar, $4::timestamptz
+			WHERE EXISTS (SELECT 1 FROM links WHERE code = $1::varchar)`,
 			ev.Code, ref, ua, ev.ClickedAt)
 	}
 

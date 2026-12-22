@@ -1,9 +1,9 @@
 package store_test
 
 import (
+	"bytes"
 	"context"
 	"errors"
-	"io"
 	"log/slog"
 	"os"
 	"testing"
@@ -40,7 +40,13 @@ func TestPostgresAndRedisIntegration(t *testing.T) {
 	}
 	defer func() { _ = redisCache.Close() }()
 
-	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
+	var logBuf bytes.Buffer
+	logger := slog.New(slog.NewTextHandler(&logBuf, nil))
+	t.Cleanup(func() {
+		if t.Failed() && logBuf.Len() > 0 {
+			t.Logf("worker logs:\n%s", logBuf.String())
+		}
+	})
 	worker := analytics.NewWorker(repo, logger, 128, 5, 50*time.Millisecond)
 	svc := service.NewShortenerService(
 		repo,
@@ -93,6 +99,9 @@ func TestPostgresAndRedisIntegration(t *testing.T) {
 
 	// Stop worker cleanly to flush batch into PostgreSQL
 	worker.Stop(ctx)
+	if wStats := worker.Stats(); wStats.FlushErrs != 0 || wStats.Flushed != 2 {
+		t.Fatalf("unexpected worker flush stats: %+v", wStats)
+	}
 
 	stats, err := svc.GetStats(ctx, created.Code, 14)
 	if err != nil {
